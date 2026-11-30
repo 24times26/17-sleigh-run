@@ -6,10 +6,10 @@
 
 ## MVP / PoC
 
-- [ ] Canvas-Runner, Tap = springen
-- [ ] Hindernisse aus Tages-Seed: alle fahren am selben Tag dieselbe Strecke
-- [ ] Tempo steigt, Score = Distanz
-- [ ] Highscore lokal, Teilen-Text «Mein Score heute: 1234»
+- [x] Canvas-Runner, Tap = springen
+- [x] Hindernisse aus Tages-Seed: alle fahren am selben Tag dieselbe Strecke
+- [x] Tempo steigt, Score = Distanz
+- [x] Highscore lokal, Teilen-Text «Mein Score heute: 1234»
 
 **Fertig, wenn** Spielbar am Handy, gleiche Strecke für alle am selben Tag.
 
@@ -34,8 +34,8 @@ Den Inhalt von [`PROMPT.md`](PROMPT.md) in Claude, ChatGPT oder ein anderes Mode
 
 ## Log
 
-- Modell(e):
-- Aktive Prompting-Zeit:
-- Von Hand korrigiert:
-- Bester Prompt:
+- Modell(e): Vibe Code (mistral-large-4-0), umgesetzt auf Basis von PROMPT.md
+- Aktive Prompting-Zeit: 1 Session
+- Von Hand korrigiert: nein
+- Bester Prompt: PROMPT.md unverändert
 - Link: https://24times26.github.io/17-sleigh-run/
