@@ -2,7 +2,7 @@
 <html lang="de-CH">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sleigh Run · Tür 17 · 24times26</title>
 <style>
   :root { --bg:#0f172a; --fg:#e2e8f0; --acc:#fbbf24; }
@@ -23,6 +23,21 @@
   button.ghost { background:rgba(148,163,184,.18); color:var(--fg); border:1px solid rgba(148,163,184,.4); }
   .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
 </style>
+<style>
+:root { --bg:#10152d; --fg:#f8fbff; --acc:#ffcf76; }
+#hud { top:max(12px,env(safe-area-inset-top)); left:max(12px,env(safe-area-inset-left)); right:max(12px,env(safe-area-inset-right)); }
+.pill { background:#10152d; }
+#score { font-size:1.35rem; font-variant-numeric:tabular-nums; }
+#overlay { background:#10152de8; overflow:auto; justify-content:safe center; padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left)); }
+#overlay h1 { font-size:clamp(2.2rem,9vw,4.2rem); }
+#overlay p { color:#d5e1f5; }
+canvas { touch-action:none; }
+</style>
+<style>
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+button:where(:not([disabled])) { min-height: 44px; min-width: 44px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+</style>
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -33,12 +48,13 @@
 <div id="overlay">
   <div class="logo">🛷</div>
   <h1>Sleigh Run</h1>
-  <p id="ovText">Ein-Tasten-Schlittenrennen. Tippe (oder Space), um zu springen. Heute fahren alle dieselbe Strecke – das Tages-Seed macht’s möglich.</p>
+  <p id="ovText">Tippe auf die Strecke oder drücke die Leertaste, um zu springen. Die Tagesstrecke ist für alle gleich.</p>
   <div class="score" id="ovScore"></div>
   <div class="row">
     <button id="startBtn">Losfahren</button>
-    <button id="shareBtn" class="ghost hidden">Score teilen</button>
+    <button id="shareBtn" class="ghost" hidden>Score teilen</button>
   </div>
+  <p id="shareStatus" role="status"></p>
 </div>
 <script>
 (() => {
@@ -48,15 +64,22 @@
   const startBtn = document.getElementById('startBtn'), shareBtn = document.getElementById('shareBtn');
   const BEST_KEY = 'sleighRunBest';
   let W = 0, H = 0, dpr = 1;
-  let running = false, raf = 0, last = 0;
+  let running = false, raf = 0, last = 0, carry = 0;
+  const STEP = 1 / 120;
   let speed = 0, dist = 0, sleighY = 0, vy = 0, grounded = true;
-  let obstacles = [], nextObsX = 0, rng = null, seed = 0;
+  let obstacles = [], nextObsX = 0, rng = null, seed = 0, best = 0, paused = false;
+  let background = null;
+  try {
+    const saved = Number(localStorage.getItem(BEST_KEY));
+    if (Number.isSafeInteger(saved) && saved > 0) best = saved;
+  } catch {}
 
   function resize() {
     dpr = Math.min(2, window.devicePixelRatio || 1);
     W = window.innerWidth; H = window.innerHeight;
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    background = null;
   }
   window.addEventListener('resize', resize); resize();
 
@@ -69,17 +92,24 @@
     };
   }
   function daySeed() {
-    const d = new Date();
-    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+    const date = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Zurich',year:'numeric',month:'2-digit',day:'2-digit'})
+      .formatToParts(new Date());
+    return Number(date.filter(part => part.type !== 'literal').map(part => part.value).join(''));
   }
 
   function groundY() { return H - Math.max(70, H * 0.14); }
 
   function start() {
+    if (paused) { paused = false; resume(); return; }
     seed = daySeed();
     rng = mulberry32(seed);
-    obstacles = []; dist = 0; speed = 260; sleighY = groundY(); vy = 0; grounded = true;
-    nextObsX = W + 200;
+    obstacles = []; dist = 0; speed = 260; sleighY = 0; vy = 0; grounded = true;
+    nextObsX = 520; carry = 0;
+    shareBtn.hidden = true;
+    document.getElementById('shareStatus').textContent = '';
+    resume();
+  }
+  function resume() {
     running = true; last = performance.now();
     overlay.classList.add('hidden');
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
@@ -87,51 +117,45 @@
 
   function jump() {
     if (!running) return;
-    if (grounded) { vy = -Math.min(15, H * 0.02 + 6); grounded = false; }
+    if (grounded) { vy = -690; grounded = false; }
   }
 
   function spawnObstacle() {
     const types = ['🎄', '🪨', '⛄', '🧊'];
-    obstacles.push({ x: nextObsX, y: groundY(), w: 34, h: 46 + rng() * 26, t: types[Math.floor(rng() * types.length)] });
-    const gap = 320 + rng() * 420 - Math.min(220, dist * 0.02);
-    nextObsX += gap + speed * 0.35;
+    obstacles.push({ x: nextObsX, w: 34, h: 37 + rng() * 15, t: types[Math.floor(rng() * types.length)] });
+    const gap = 310 + rng() * 300;
+    nextObsX += gap;
   }
 
+  function update(dt, sx) {
+    speed = Math.min(580, speed + dt * 9);
+    dist += speed * dt;
+    if (!grounded) {
+      sleighY += vy * dt + 0.5 * 2600 * dt * dt;
+      vy += 2600 * dt;
+      if (sleighY >= 0) { sleighY = 0; vy = 0; grounded = true; }
+    }
+    while (nextObsX - dist < W + 100) spawnObstacle();
+    obstacles = obstacles.filter(o => o.x - dist > -80);
+    for (const o of obstacles) {
+      if (Math.abs(o.x - dist) < 28 && sleighY > -o.h) { draw(sx); gameOver(); return; }
+    }
+  }
   function loop(now) {
     if (!running) return;
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    speed += dt * 9; // Tempo steigt
-    dist += speed * dt;
+    carry += Math.min(.05, (now - last) / 1000); last = now;
+    const sx = Math.min(95, W * .18);
+    while (running && carry >= STEP) { carry -= STEP; update(STEP,sx); }
     scoreEl.textContent = Math.floor(dist) + ' m';
-
-    // Physik
-    vy += 2600 * dt;
-    sleighY += vy * dt;
-    if (sleighY >= groundY()) { sleighY = groundY(); vy = 0; grounded = true; }
-
-    // Hindernisse
-    if (nextObsX - dist < W + 100) spawnObstacle();
-    for (const o of obstacles) o.x = W - (o.x - dist) * 0 + (W - ((o.x - dist))); // Welt → Bildschirm
-    obstacles = obstacles.filter(o => o.x > -60);
-
-    // Kollision
-    const sx = W * 0.18, sw = 44, sh = 30;
-    for (const o of obstacles) {
-      const ox = W - (o.x - dist);
-      if (ox < sx + sw && ox + o.w > sx && sleighY > groundY() - o.h - 4 && sleighY - sh < groundY()) {
-        return gameOver();
-      }
-    }
-
-    draw(sx);
-    raf = requestAnimationFrame(loop);
+    if (running) { draw(sx); raf = requestAnimationFrame(loop); }
   }
 
   function draw(sx) {
-    // Himmel
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#0b1026'); g.addColorStop(1, '#1e293b');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    if (!background) {
+      background = ctx.createLinearGradient(0,0,0,H);
+      background.addColorStop(0, '#10152d'); background.addColorStop(1, '#375776');
+    }
+    ctx.fillStyle = background; ctx.fillRect(0, 0, W, H);
     // Sterne
     ctx.fillStyle = 'rgba(255,255,255,.7)';
     for (let i = 0; i < 40; i++) {
@@ -147,42 +171,57 @@
     ctx.fillStyle = 'rgba(148,163,184,.4)';
     ctx.fillRect(0, groundY() + 14, W, 4);
     // Hindernisse
-    ctx.font = '40px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     for (const o of obstacles) {
-      const ox = W - (o.x - dist);
-      ctx.fillText(o.t, ox, o.y + 6);
+      const ox = sx + o.x - dist;
+      ctx.font = Math.round(o.h + 4) + 'px serif';
+      ctx.fillText(o.t, ox, groundY() + 6);
     }
     // Schlitten
     ctx.font = '44px serif';
-    ctx.fillText(grounded ? '🛷' : '🛷', sx, sleighY + 6);
+    ctx.fillText('🛷', sx, groundY() + sleighY + 6);
   }
 
   function gameOver() {
     running = false; cancelAnimationFrame(raf);
     const s = Math.floor(dist);
-    const best = +(localStorage.getItem(BEST_KEY) || 0);
-    if (s > best) localStorage.setItem(BEST_KEY, String(s));
-    const shownBest = Math.max(best, s);
-    bestEl.textContent = 'Best: ' + shownBest + ' m';
-    ovText.textContent = 'Pardau! Die Strecke heute (Seed ' + seed + ') war hart.';
-    ovScore.textContent = s + ' m · Best: ' + shownBest + ' m';
-    shareBtn.classList.remove('hidden');
+    if (s > best) {
+      best = s;
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch {}
+    }
+    bestEl.textContent = 'Rekord: ' + best + ' m';
+    ovText.textContent = 'Du bist an einem Hindernis hängen geblieben.';
+    ovScore.textContent = s + ' m';
+    shareBtn.hidden = false;
     shareBtn.onclick = async () => {
-      const text = 'Mein Score heute bei Sleigh Run: ' + s + ' m! 🛷 (24times26, Tür 17)';
+      const status = document.getElementById('shareStatus');
+      const text = 'Mein Score heute: ' + s + ' m 🛷 · Sleigh Run';
       try {
-        if (navigator.share) await navigator.share({ title: 'Sleigh Run', text });
-        else { await navigator.clipboard.writeText(text); shareBtn.textContent = 'Kopiert ✔'; }
-      } catch (e) { /* abgebrochen */ }
+        if (navigator.share) await navigator.share({ title:'Sleigh Run', text });
+        else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); status.textContent = 'Score kopiert.'; }
+        else status.textContent = text;
+      } catch (error) { if (error.name !== 'AbortError') status.textContent = text; }
     };
     startBtn.textContent = 'Nochmal';
     overlay.classList.remove('hidden');
   }
 
   cv.addEventListener('pointerdown', e => { e.preventDefault(); jump(); });
-  window.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); running ? jump() : start(); } });
+  window.addEventListener('keydown', e => {
+    if (e.code !== 'Space' || e.repeat || e.target.closest('button')) return;
+    e.preventDefault(); if (running) jump(); else start();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !running) return;
+    running = false; paused = true; cancelAnimationFrame(raf);
+    ovText.textContent = 'Die Fahrt ist pausiert.';
+    ovScore.textContent = '';
+    startBtn.textContent = 'Weiterfahren';
+    overlay.classList.remove('hidden');
+  });
   startBtn.addEventListener('click', start);
-  const b = localStorage.getItem(BEST_KEY);
-  bestEl.textContent = 'Best: ' + (b ? b + ' m' : '–');
+  bestEl.textContent = 'Rekord: ' + (best ? best + ' m' : '–');
+  draw(Math.min(95, W * .18));
 })();
 </script>
 </body>
